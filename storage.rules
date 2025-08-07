@@ -1,0 +1,161 @@
+rules_version = '2';
+
+// Firebase Storage Security Rules for CreateGen Studio
+// These rules ensure secure, user-specific file access following the principle of least privilege
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    
+    // =====================================
+    // DEFAULT DENY - FOUNDATIONAL SECURITY
+    // =====================================
+    // Deny all public access by default - no anonymous reads or writes
+    
+    // =====================================
+    // USER-SPECIFIC FOLDERS - AUTHENTICATED ACCESS ONLY
+    // =====================================
+    // Allow authenticated users to manage files only within their own user folder
+    match /users/{userId}/{allPaths=**} {
+      // Read Access: Users can only read files from their own folder
+      allow read: if request.auth != null 
+                  && request.auth.uid == userId;
+      
+      // Write Access: Users can create, update, and delete files only in their own folder
+      allow write: if request.auth != null 
+                   && request.auth.uid == userId
+                   && isValidFileOperation();
+      
+      // Create specific validation
+      allow create: if request.auth != null 
+                    && request.auth.uid == userId
+                    && isValidFileUpload();
+      
+      // Update validation
+      allow update: if request.auth != null 
+                    && request.auth.uid == userId
+                    && isValidFileUpdate();
+      
+      // Delete validation  
+      allow delete: if request.auth != null 
+                    && request.auth.uid == userId
+                    && isValidFileDelete();
+    }
+    
+    // =====================================
+    // TEMPORARY/SHARED FOLDERS (Optional for future use)
+    // =====================================
+    // These can be uncommented and configured if needed for specific features
+    
+    // Public thumbnails or assets (read-only)
+    // match /public/{allPaths=**} {
+    //   allow read: if true;
+    //   allow write: if false;
+    // }
+    
+    // Shared content between users (with specific validation)
+    // match /shared/{resourceId}/{allPaths=**} {
+    //   allow read: if request.auth != null 
+    //               && isAuthorizedForSharedResource(resourceId);
+    //   allow write: if request.auth != null 
+    //                && isOwnerOfSharedResource(resourceId);
+    // }
+    
+    // =====================================
+    // HELPER FUNCTIONS FOR VALIDATION
+    // =====================================
+    
+    // Basic validation for any file operation
+    function isValidFileOperation() {
+      return request.auth != null 
+             && request.auth.uid != null
+             && request.auth.uid != '';
+    }
+    
+    // Validation for file uploads
+    function isValidFileUpload() {
+      return request.auth != null
+             && request.resource != null
+             && isValidFileSize()
+             && isValidFileType();
+    }
+    
+    // Validation for file updates
+    function isValidFileUpdate() {
+      return request.auth != null
+             && resource != null
+             && request.resource != null
+             && isValidFileSize()
+             && isValidFileType();
+    }
+    
+    // Validation for file deletion
+    function isValidFileDelete() {
+      return request.auth != null
+             && resource != null;
+    }
+    
+    // File size validation (50MB limit)
+    function isValidFileSize() {
+      return request.resource.size <= 50 * 1024 * 1024; // 50MB
+    }
+    
+    // File type validation - Allow common file types for content creation
+    function isValidFileType() {
+      return request.resource.contentType.matches('image/.*') ||           // Images
+             request.resource.contentType.matches('video/.*') ||           // Videos  
+             request.resource.contentType.matches('audio/.*') ||           // Audio
+             request.resource.contentType.matches('text/.*') ||            // Text files
+             request.resource.contentType.matches('application/json') ||   // JSON
+             request.resource.contentType.matches('application/pdf') ||    // PDF
+             request.resource.contentType.matches('application/.*zip.*') || // Zip files
+             request.resource.contentType.matches('application/.*office.*') || // Office docs
+             request.resource.contentType.matches('application/vnd.openxmlformats.*'); // Modern Office
+    }
+    
+    // =====================================
+    // ADVANCED VALIDATION FUNCTIONS (Future Use)
+    // =====================================
+    
+    // Validate file name patterns
+    function isValidFileName() {
+      return request.resource.name.matches('[a-zA-Z0-9._-]+'); // Alphanumeric, dots, underscores, hyphens
+    }
+    
+    // Check if user has sufficient quota/credits for upload
+    function hasUploadQuota() {
+      // This would require integration with Firestore to check user's quota
+      // For now, return true - can be enhanced later
+      return true;
+    }
+    
+    // Rate limiting helper (requires external rate limiting service)
+    function isWithinRateLimit() {
+      // For future implementation with rate limiting
+      return true;
+    }
+    
+    // =====================================
+    // SHARED RESOURCE HELPERS (Future Use)
+    // =====================================
+    
+    // Check if user is authorized to access shared resource
+    // function isAuthorizedForSharedResource(resourceId) {
+    //   // This would check Firestore for resource permissions
+    //   return firestore.get(/databases/(default)/documents/shared_resources/$(resourceId)).data.authorizedUsers.hasAny([request.auth.uid]);
+    // }
+    
+    // Check if user owns the shared resource
+    // function isOwnerOfSharedResource(resourceId) {
+    //   // This would check Firestore for resource ownership
+    //   return firestore.get(/databases/(default)/documents/shared_resources/$(resourceId)).data.ownerId == request.auth.uid;
+    // }
+    
+    // =====================================
+    // DEFAULT DENY - CATCH ALL
+    // =====================================
+    // This must be the last rule - denies access to any paths not explicitly allowed
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
